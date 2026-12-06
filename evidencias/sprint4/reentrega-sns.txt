@@ -1,0 +1,73 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T20:02:32.1538687-03:00
+PS> tx 2; settled
+POST http://127.0.0.1:14000/transferencias {"idOrigem":0,"idDestino":1,"valor":2}
+HTTP 200  {"txId":"08409042-3b20-4583-8c7d-86fb5c48e344","resultado":"COMMIT","motivos":[],"pendentesDeConfirmacao":[],"mensagem":"Transferência concluída (2PC COMMIT)."}
+PS> apiBase; untilOK {(Invoke-RestMethod "$cloud$base/$id").resultado -eq 'COMMIT'}; receipt $id
+http://127.0.0.1:14566/restapis/kdo41ktkjk/dev/_user_request_/comprovantes
+{"txId":"08409042-3b20-4583-8c7d-86fb5c48e344","resultado":"COMMIT","idOrigem":0,"idDestino":1,"valor":2,"coordenador":2,"decididaEm":"2026-12-05T23:02:32.296518918Z","emitidoEm":"2026-12-05T23:02:32.909Z","mensagem":"Transferencia concluida."}
+{
+    "Item": {
+        "emitidoEm": {
+            "S": "2026-12-05T23:02:32.909Z"
+        },
+        "idDestino": {
+            "N": "1"
+        },
+        "idOrigem": {
+            "N": "0"
+        },
+        "resultado": {
+            "S": "COMMIT"
+        },
+        "txId": {
+            "S": "08409042-3b20-4583-8c7d-86fb5c48e344"
+        },
+        "valor": {
+            "N": "2"
+        }
+    }
+}
+PS> awsLocal sns publish --topic-arn arn:aws:sns:us-east-1:000000000000:iceibank-transferencias-concluidas --message $event
+{
+    "MessageId": "a9713ef7-901b-46bf-ba6c-d7849a1cbc84"
+}
+PS> Start-Sleep -Seconds 8; receipt $id
+{"txId":"08409042-3b20-4583-8c7d-86fb5c48e344","resultado":"COMMIT","idOrigem":0,"idDestino":1,"valor":2,"coordenador":2,"decididaEm":"2026-12-05T23:02:32.296518918Z","emitidoEm":"2026-12-05T23:02:32.909Z","mensagem":"Transferencia concluida."}
+{
+    "Item": {
+        "emitidoEm": {
+            "S": "2026-12-05T23:02:32.909Z"
+        },
+        "idDestino": {
+            "N": "1"
+        },
+        "idOrigem": {
+            "N": "0"
+        },
+        "resultado": {
+            "S": "COMMIT"
+        },
+        "txId": {
+            "S": "08409042-3b20-4583-8c7d-86fb5c48e344"
+        },
+        "valor": {
+            "N": "2"
+        }
+    }
+}
+PS> dc logs --since $desde localstack | Select-String 's3.PutObject =>|dynamodb.PutItem =>|sns.Publish =>'
+
+localstack-1  | 2026-12-05T23:02:45.060  INFO --- [et.reactor-2] localstack.request.aws     : AWS sns.Publish => 200
+localstack-1  | 2026-12-05T23:02:46.494  INFO --- [et.reactor-1] localstack.request.aws     : AWS s3.PutObject => 412 (PreconditionFailed)
+localstack-1  | 2026-12-05T23:02:46.530  INFO --- [et.reactor-3] localstack.request.aws     : AWS dynamodb.PutItem => 400 (ConditionalCheckFailedException)
+
+PS> $s3=awsLocal s3 cp "s3://iceibank-comprovantes/comprovantes/$id.json" - | ConvertFrom-Json -DateKind String
+        $key=@{txId=@{S=$id}}|ConvertTo-Json -Compress
+        $db=awsLocal dynamodb get-item --table-name comprovantes --key $key --consistent-read | ConvertFrom-Json -DateKind String
+        if(!$original.emitidoEm -or $s3.emitidoEm -ne $original.emitidoEm -or $db.Item.emitidoEm.S -ne $original.emitidoEm){
+            throw 'A data de emissão divergiu na reentrega'
+        }
+        "Emissão preservada no S3 e no DynamoDB: $($s3.emitidoEm)"
+Emissão preservada no S3 e no DynamoDB: 2026-12-05T23:02:32.909Z

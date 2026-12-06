@@ -1,0 +1,14 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T19:58:52.4944969-03:00
+PS> apiBase
+http://127.0.0.1:14566/restapis/kdo41ktkjk/dev/_user_request_/comprovantes
+PS> api cloud "$base/$ok" $null @{}
+GET http://127.0.0.1:14566/restapis/kdo41ktkjk/dev/_user_request_/comprovantes/d648bbc6-e73c-4c6c-9cbe-992c29282ca3 
+HTTP 200  {"txId":"d648bbc6-e73c-4c6c-9cbe-992c29282ca3","resultado":"COMMIT","idOrigem":0,"idDestino":1,"valor":100,"coordenador":2,"decididaEm":"2026-12-05T22:58:34.988398108Z","emitidoEm":"2026-12-05T22:58:44.156Z","mensagem":"Transferencia concluida."}
+PS> api cloud "$base/$abort" $null @{}
+GET http://127.0.0.1:14566/restapis/kdo41ktkjk/dev/_user_request_/comprovantes/b92ef33c-6c42-4c86-bfe4-efe8ab64fd3b 
+HTTP 200  {"txId":"b92ef33c-6c42-4c86-bfe4-efe8ab64fd3b","resultado":"ABORT","idOrigem":0,"idDestino":1,"valor":5000,"coordenador":2,"decididaEm":"2026-12-05T22:58:36.219110910Z","emitidoEm":"2026-12-05T22:58:44.263Z","mensagem":"Transferencia nao realizada."}
+PS> api cloud "$base/inexistente" $null @{} 404
+GET http://127.0.0.1:14566/restapis/kdo41ktkjk/dev/_user_request_/comprovantes/inexistente 
+HTTP 404  {"erro":"Comprovante não encontrado."}

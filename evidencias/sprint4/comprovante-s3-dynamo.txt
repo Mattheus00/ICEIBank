@@ -1,0 +1,55 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T19:58:45.2016015-03:00
+PS> awsLocal s3 ls s3://iceibank-comprovantes/comprovantes/
+2026-12-05 22:58:44        249 1521508b-960d-4b51-9af7-4b202ca9e731.json
+2026-12-05 22:58:44        250 b92ef33c-6c42-4c86-bfe4-efe8ab64fd3b.json
+2026-12-05 22:58:44        246 d648bbc6-e73c-4c6c-9cbe-992c29282ca3.json
+PS> receipt $ok
+{"txId":"d648bbc6-e73c-4c6c-9cbe-992c29282ca3","resultado":"COMMIT","idOrigem":0,"idDestino":1,"valor":100,"coordenador":2,"decididaEm":"2026-12-05T22:58:34.988398108Z","emitidoEm":"2026-12-05T22:58:44.156Z","mensagem":"Transferencia concluida."}
+{
+    "Item": {
+        "emitidoEm": {
+            "S": "2026-12-05T22:58:44.156Z"
+        },
+        "idDestino": {
+            "N": "1"
+        },
+        "idOrigem": {
+            "N": "0"
+        },
+        "resultado": {
+            "S": "COMMIT"
+        },
+        "txId": {
+            "S": "d648bbc6-e73c-4c6c-9cbe-992c29282ca3"
+        },
+        "valor": {
+            "N": "100"
+        }
+    }
+}
+PS> receipt $abort
+{"txId":"b92ef33c-6c42-4c86-bfe4-efe8ab64fd3b","resultado":"ABORT","idOrigem":0,"idDestino":1,"valor":5000,"coordenador":2,"decididaEm":"2026-12-05T22:58:36.219110910Z","emitidoEm":"2026-12-05T22:58:44.263Z","mensagem":"Transferencia nao realizada."}
+{
+    "Item": {
+        "emitidoEm": {
+            "S": "2026-12-05T22:58:44.263Z"
+        },
+        "idDestino": {
+            "N": "1"
+        },
+        "idOrigem": {
+            "N": "0"
+        },
+        "resultado": {
+            "S": "ABORT"
+        },
+        "txId": {
+            "S": "b92ef33c-6c42-4c86-bfe4-efe8ab64fd3b"
+        },
+        "valor": {
+            "N": "5000"
+        }
+    }
+}
