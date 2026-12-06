@@ -1,0 +1,74 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T20:02:23.1155351-03:00
+PS> dc stop agencia-2
+ Container iceis4rev20261205195642-agencia-2-1 Stopping 
+ Container iceis4rev20261205195642-agencia-2-1 Stopped 
+PS> api 0 /2pc/preparar $debit $interno; api 0 /2pc/preparar $debit $interno
+POST http://127.0.0.1:14000/2pc/preparar {"txId":"manual-COMMIT","coordenador":2,"operacao":{"valor":7,"tipo":"DEBITO","idConta":0}}
+HTTP 200  {"voto":"SIM","vetorEnvio":[142,125,200]}
+POST http://127.0.0.1:14000/2pc/preparar {"txId":"manual-COMMIT","coordenador":2,"operacao":{"valor":7,"tipo":"DEBITO","idConta":0}}
+HTTP 200  {"voto":"SIM","vetorEnvio":[143,125,200]}
+PS> api 1 /2pc/preparar $credit $interno; balances @(0,1)
+POST http://127.0.0.1:14001/2pc/preparar {"txId":"manual-COMMIT","coordenador":2,"operacao":{"valor":7,"tipo":"CREDITO","idConta":1}}
+HTTP 200  {"voto":"SIM","vetorEnvio":[98,129,137]}
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":846.0,"reservado":7.0,"disponivel":839.0,"vetorAtual":[143,125,200]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":354.0,"reservado":0.0,"disponivel":354.0,"vetorAtual":[98,129,137]}
+Soma (0, 1) = 1200   |   Total reservado = 7
+PS> 1..2 | ForEach-Object {foreach($a in 0,1){api $a /2pc/decidir @{txId=$id;decisao=$choice} $interno}}
+POST http://127.0.0.1:14000/2pc/decidir {"decisao":"COMMIT","txId":"manual-COMMIT"}
+HTTP 200  {"vetorEnvio":[145,125,200],"ok":true}
+POST http://127.0.0.1:14001/2pc/decidir {"decisao":"COMMIT","txId":"manual-COMMIT"}
+HTTP 200  {"vetorEnvio":[98,131,137],"ok":true}
+POST http://127.0.0.1:14000/2pc/decidir {"decisao":"COMMIT","txId":"manual-COMMIT"}
+HTTP 200  {"vetorEnvio":[146,125,200],"ok":true}
+POST http://127.0.0.1:14001/2pc/decidir {"decisao":"COMMIT","txId":"manual-COMMIT"}
+HTTP 200  {"vetorEnvio":[98,132,137],"ok":true}
+PS> balances @(0,1)
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":839.0,"reservado":0.0,"disponivel":839.0,"vetorAtual":[146,125,200]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":361.0,"reservado":0.0,"disponivel":361.0,"vetorAtual":[98,132,137]}
+Soma (0, 1) = 1200   |   Total reservado = 0
+PS> api 0 /2pc/preparar $debit $interno; api 0 /2pc/preparar $debit $interno
+POST http://127.0.0.1:14000/2pc/preparar {"txId":"manual-ABORT","coordenador":2,"operacao":{"valor":7,"tipo":"DEBITO","idConta":0}}
+HTTP 200  {"voto":"SIM","vetorEnvio":[148,125,200]}
+POST http://127.0.0.1:14000/2pc/preparar {"txId":"manual-ABORT","coordenador":2,"operacao":{"valor":7,"tipo":"DEBITO","idConta":0}}
+HTTP 200  {"voto":"SIM","vetorEnvio":[149,125,200]}
+PS> api 1 /2pc/preparar $credit $interno; balances @(0,1)
+POST http://127.0.0.1:14001/2pc/preparar {"txId":"manual-ABORT","coordenador":2,"operacao":{"valor":7,"tipo":"CREDITO","idConta":1}}
+HTTP 200  {"voto":"SIM","vetorEnvio":[98,134,137]}
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":839.0,"reservado":7.0,"disponivel":832.0,"vetorAtual":[149,125,200]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":361.0,"reservado":0.0,"disponivel":361.0,"vetorAtual":[98,134,137]}
+Soma (0, 1) = 1200   |   Total reservado = 7
+PS> 1..2 | ForEach-Object {foreach($a in 0,1){api $a /2pc/decidir @{txId=$id;decisao=$choice} $interno}}
+POST http://127.0.0.1:14000/2pc/decidir {"decisao":"ABORT","txId":"manual-ABORT"}
+HTTP 200  {"vetorEnvio":[151,125,200],"ok":true}
+POST http://127.0.0.1:14001/2pc/decidir {"decisao":"ABORT","txId":"manual-ABORT"}
+HTTP 200  {"vetorEnvio":[98,136,137],"ok":true}
+POST http://127.0.0.1:14000/2pc/decidir {"decisao":"ABORT","txId":"manual-ABORT"}
+HTTP 200  {"vetorEnvio":[152,125,200],"ok":true}
+POST http://127.0.0.1:14001/2pc/decidir {"decisao":"ABORT","txId":"manual-ABORT"}
+HTTP 200  {"vetorEnvio":[98,137,137],"ok":true}
+PS> balances @(0,1)
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":839.0,"reservado":0.0,"disponivel":839.0,"vetorAtual":[152,125,200]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":361.0,"reservado":0.0,"disponivel":361.0,"vetorAtual":[98,137,137]}
+Soma (0, 1) = 1200   |   Total reservado = 0
+PS> dc start agencia-2; ready; balances @(0,1,2,3)
+ Container iceis4rev20261205195642-agencia-2-1 Starting 
+ Container iceis4rev20261205195642-agencia-2-1 Started 
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":839.0,"reservado":0.0,"disponivel":839.0,"vetorAtual":[154,142,200]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":361.0,"reservado":0.0,"disponivel":361.0,"vetorAtual":[98,144,137]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[0,0,4]}
+GET http://127.0.0.1:14000/contas/3 
+HTTP 200  {"id":3,"nomeAluno":"Local","saldo":0.0,"reservado":0.0,"disponivel":0.0,"vetorAtual":[154,142,200]}
+Soma (0, 1, 2, 3) = 1300   |   Total reservado = 0
