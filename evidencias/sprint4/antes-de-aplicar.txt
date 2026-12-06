@@ -1,0 +1,49 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T20:01:39.7906680-03:00
+PS> $env:FALHA_2PC_1='participante-antes-de-aplicar'; dc up -d --no-deps agencia-1
+ Container iceis4rev20261205195642-agencia-1-1 Recreate 
+ Container iceis4rev20261205195642-agencia-1-1 Recreated 
+ Container iceis4rev20261205195642-agencia-1-1 Starting 
+ Container iceis4rev20261205195642-agencia-1-1 Started 
+PS> ready; balances; tx 9
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":880.0,"reservado":0.0,"disponivel":880.0,"vetorAtual":[92,122,115]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":320.0,"reservado":0.0,"disponivel":320.0,"vetorAtual":[0,3,9]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[0,2,9]}
+Soma (0, 1, 2) = 1300   |   Total reservado = 0
+POST http://127.0.0.1:14000/transferencias {"idOrigem":0,"idDestino":1,"valor":9}
+HTTP 200  {"txId":"35479bac-316b-4b6c-ab04-16e7e07dff84","resultado":"COMMIT","motivos":[],"pendentesDeConfirmacao":[1],"mensagem":"Transferência concluída (2PC COMMIT)."}
+PS> settled; ready; balances
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":871.0,"reservado":0.0,"disponivel":871.0,"vetorAtual":[99,122,128]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":329.0,"reservado":0.0,"disponivel":329.0,"vetorAtual":[98,125,130]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[98,125,132]}
+Soma (0, 1, 2) = 1300   |   Total reservado = 0
+PS> logs $tid
+agencia-2-1  | 2026-12-05T23:01:48.222505274Z [Vetor [0, 2, 10]] 2PC_INICIO {idOrigem=0, idDestino=1, valor=9.0, txId=35479bac-316b-4b6c-ab04-16e7e07dff84}
+agencia-2-1  | 2026-12-05T23:01:48.224953574Z [Vetor [0, 2, 11]] 2PC_PREPARAR_ENVIADO {para=0, txId=35479bac-316b-4b6c-ab04-16e7e07dff84, operacao={tipo=DEBITO, idConta=0, valor=9.0}}
+agencia-2-1  | 2026-12-05T23:01:48.225410574Z [Vetor [0, 2, 12]] 2PC_PREPARAR_ENVIADO {para=1, txId=35479bac-316b-4b6c-ab04-16e7e07dff84, operacao={tipo=CREDITO, idConta=1, valor=9.0}}
+agencia-0-1  | 2026-12-05T23:01:48.236287174Z [Vetor [94, 122, 115]] 2PC_VOTO_SIM {txId=35479bac-316b-4b6c-ab04-16e7e07dff84, idConta=0, operacao={valor=9.0, tipo=DEBITO, idConta=0}}
+agencia-1-1  | 2026-12-05T23:01:48.253974673Z [Vetor [0, 5, 12]] 2PC_VOTO_SIM {txId=35479bac-316b-4b6c-ab04-16e7e07dff84, idConta=1, operacao={valor=9.0, idConta=1, tipo=CREDITO}}
+agencia-2-1  | 2026-12-05T23:01:48.262212773Z [Vetor [95, 122, 118]] 2PC_DECISAO_COMMIT {txId=35479bac-316b-4b6c-ab04-16e7e07dff84}
+agencia-2-1  | 2026-12-05T23:01:48.265828973Z [Vetor [95, 122, 119]] 2PC_DECISAO_ENVIADA {para=0, txId=35479bac-316b-4b6c-ab04-16e7e07dff84, decisao=COMMIT}
+agencia-2-1  | 2026-12-05T23:01:48.266454173Z [Vetor [95, 122, 120]] 2PC_DECISAO_ENVIADA {para=1, txId=35479bac-316b-4b6c-ab04-16e7e07dff84, decisao=COMMIT}
+agencia-0-1  | 2026-12-05T23:01:48.270207373Z [Vetor [97, 122, 119]] 2PC_COMMIT_APLICADO {txId=35479bac-316b-4b6c-ab04-16e7e07dff84, idConta=0, tipo=DEBITO, valor=9.0}
+agencia-1-1  | 2026-12-05T23:01:48.272837673Z [FALHA INJETADA] participante-antes-de-aplicar: derrubando a agência 1 agora
+agencia-2-1  | 2026-12-05T23:01:48.538384468Z [Vetor [98, 122, 122]] NUVEM_EVENTO_PUBLICADO {txId=35479bac-316b-4b6c-ab04-16e7e07dff84}
+agencia-2-1  | 2026-12-05T23:01:50.813610599Z [Vetor [98, 122, 123]] 2PC_DECISAO_ENVIADA {para=1, txId=35479bac-316b-4b6c-ab04-16e7e07dff84, decisao=COMMIT}
+agencia-2-1  | 2026-12-05T23:01:53.818301058Z [Vetor [98, 122, 124]] 2PC_DECISAO_ENVIADA {para=1, txId=35479bac-316b-4b6c-ab04-16e7e07dff84, decisao=COMMIT}
+agencia-1-1  | 2026-12-05T23:01:54.365611268Z [Vetor [0, 1, 0]] 2PC_RESOLVIDA_POR_CONSULTA {txId=35479bac-316b-4b6c-ab04-16e7e07dff84, decisao=COMMIT}
+agencia-1-1  | 2026-12-05T23:01:54.367752368Z [Vetor [0, 2, 0]] 2PC_COMMIT_APLICADO {txId=35479bac-316b-4b6c-ab04-16e7e07dff84, idConta=1, tipo=CREDITO, valor=9.0}
+agencia-2-1  | 2026-12-05T23:01:56.820181316Z [Vetor [98, 122, 130]] 2PC_DECISAO_ENVIADA {para=1, txId=35479bac-316b-4b6c-ab04-16e7e07dff84, decisao=COMMIT}
+agencia-2-1  | 2026-12-05T23:01:56.843098117Z [Vetor [98, 125, 132]] 2PC_CONCLUIDA {decisao=COMMIT, txId=35479bac-316b-4b6c-ab04-16e7e07dff84}
+PS> Remove-Item Env:FALHA_2PC_1; dc up -d --no-deps agencia-1; ready
+ Container iceis4rev20261205195642-agencia-1-1 Recreate 
+ Container iceis4rev20261205195642-agencia-1-1 Recreated 
+ Container iceis4rev20261205195642-agencia-1-1 Starting 
+ Container iceis4rev20261205195642-agencia-1-1 Started 

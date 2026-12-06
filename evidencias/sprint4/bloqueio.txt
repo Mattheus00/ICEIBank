@@ -1,0 +1,93 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T20:01:03.3203280-03:00
+PS> $env:FALHA_2PC_2='coordenador-antes-de-decidir'; dc up -d --no-deps agencia-2; ready
+ Container iceis4rev20261205195642-agencia-2-1 Recreate 
+ Container iceis4rev20261205195642-agencia-2-1 Recreated 
+ Container iceis4rev20261205195642-agencia-2-1 Starting 
+ Container iceis4rev20261205195642-agencia-2-1 Started 
+PS> dc exec -T agencia-2 rm -f /dados/falha-2-coordenador-antes-de-decidir.consumida
+PS> balances
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":880.0,"reservado":0.0,"disponivel":880.0,"vetorAtual":[71,94,115]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":320.0,"reservado":0.0,"disponivel":320.0,"vetorAtual":[41,96,115]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[0,0,4]}
+Soma (0, 1, 2) = 1300   |   Total reservado = 0
+PS> docker update --restart=no (dc ps -q agencia-2)
+0301d59c43dbd4ad83f73e571024e600d73971245e8354af28ec31b66df5b8dc
+PS> tx 12 1 503
+POST http://127.0.0.1:14000/transferencias {"idOrigem":0,"idDestino":1,"valor":12}
+HTTP 503  {"txId":"a3a1c652-5fbd-4694-b108-a30abb2c0d54","resultado":"INDETERMINADO","erro":"Coordenador indisponível. Ou nada foi aplicado, ou o 2PC resolverá sozinho; consulte GET /transferencias/a3a1c652-5fbd-4694-b108-a30abb2c0d54 (ou o comprovante) antes de tentar de novo."}
+PS> Start-Sleep -Seconds 7; dc ps -a --format 'table {{.Service}}\t{{.Status}}'
+SERVICE      STATUS
+agencia-0    Up About a minute
+agencia-1    Up 2 minutes
+agencia-2    Exited (1) 7 seconds ago
+localstack   Up 4 minutes (healthy)
+PS> balances @(0,1)
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":880.0,"reservado":12.0,"disponivel":868.0,"vetorAtual":[80,106,115]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":320.0,"reservado":0.0,"disponivel":320.0,"vetorAtual":[78,107,115]}
+Soma (0, 1) = 1200   |   Total reservado = 12
+PS> $total=(Invoke-RestMethod http://127.0.0.1:14000/contas/0 -Headers $auth).saldo; api 0 /contas/0/sacar @{valor=$total} $auth 422
+POST http://127.0.0.1:14000/contas/0/sacar {"valor":880.0}
+HTTP 422  {"erro":"Saldo insuficiente."}
+PS> node agencia/transacoes.js
+
+=== Agência 0 (http://127.0.0.1:14000) ===
+  [participante] a3a1c652  DEBITO conta 0 valor 12  estado=PREPARADO
+  [participante] cc4ce2ba  DEBITO conta 0 valor 16  estado=ABORTADO
+  [participante] d648bbc6  DEBITO conta 0 valor 100  estado=COMMITADO
+  [participante] b92ef33c  DEBITO conta 0 valor 5000  estado=ABORTADO
+  [participante] b16ffa6a  DEBITO conta 0 valor 15  estado=ABORTADO
+  [participante] fecf23e8  DEBITO conta 0 valor 18  estado=ABORTADO
+  [participante] 3bee6e01  DEBITO conta 0 valor 20  estado=COMMITADO
+  [participante] 1521508b  DEBITO conta 0 valor 30  estado=ABORTADO
+  [participante] 1521508b  CREDITO conta 99 valor 30  estado=ABORTADO
+
+=== Agência 1 (http://127.0.0.1:14001) ===
+  [participante] b92ef33c  CREDITO conta 1 valor 5000  estado=ABORTADO
+  [participante] fecf23e8  CREDITO conta 1 valor 18  estado=ABORTADO
+  [participante] a3a1c652  CREDITO conta 1 valor 12  estado=PREPARADO
+  [participante] 3bee6e01  CREDITO conta 1 valor 20  estado=COMMITADO
+  [participante] cc4ce2ba  CREDITO conta 1 valor 16  estado=ABORTADO
+  [participante] d648bbc6  CREDITO conta 1 valor 100  estado=COMMITADO
+
+=== Agência 2 (http://127.0.0.1:14002) ===
+  fora do ar
+PS> dc start agencia-2
+ Container iceis4rev20261205195642-agencia-2-1 Starting 
+ Container iceis4rev20261205195642-agencia-2-1 Started 
+PS> ready; settled; conferirDecisao ABORT; balances
+GET http://127.0.0.1:14000/transferencias/a3a1c652-5fbd-4694-b108-a30abb2c0d54 
+HTTP 200  {"txId":"a3a1c652-5fbd-4694-b108-a30abb2c0d54","resultado":"ABORT","motivos":[],"pendentesDeConfirmacao":[],"erro":"Transferência abortada (2PC ABORT)."}
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":880.0,"reservado":0.0,"disponivel":880.0,"vetorAtual":[84,106,115]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":320.0,"reservado":0.0,"disponivel":320.0,"vetorAtual":[78,111,115]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[84,111,118]}
+Soma (0, 1, 2) = 1300   |   Total reservado = 0
+PS> logs $tid
+agencia-2-1  | 2026-12-05T23:01:14.947988362Z [Vetor [0, 0, 5]] 2PC_INICIO {txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54, valor=12.0, idDestino=1, idOrigem=0}
+agencia-2-1  | 2026-12-05T23:01:14.950696162Z [Vetor [0, 0, 6]] 2PC_PREPARAR_ENVIADO {txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54, para=0, operacao={idConta=0, tipo=DEBITO, valor=12.0}}
+agencia-2-1  | 2026-12-05T23:01:14.951157762Z [Vetor [0, 0, 7]] 2PC_PREPARAR_ENVIADO {txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54, para=1, operacao={idConta=1, tipo=CREDITO, valor=12.0}}
+agencia-0-1  | 2026-12-05T23:01:14.962872462Z [Vetor [73, 94, 115]] 2PC_VOTO_SIM {txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54, idConta=0, operacao={valor=12.0, tipo=DEBITO, idConta=0}}
+agencia-1-1  | 2026-12-05T23:01:14.962925862Z [Vetor [41, 98, 115]] 2PC_VOTO_SIM {txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54, idConta=1, operacao={valor=12.0, idConta=1, tipo=CREDITO}}
+agencia-2-1  | 2026-12-05T23:01:14.967148761Z [FALHA INJETADA] coordenador-antes-de-decidir: derrubando a agência 2 agora
+agencia-1-1  | 2026-12-05T23:01:17.943199992Z [Vetor [41, 100, 115]] 2PC_BLOQUEADA_AGUARDANDO_COORDENADOR {coordenador=2, txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54}
+agencia-0-1  | 2026-12-05T23:01:18.000010690Z [Vetor [75, 94, 115]] 2PC_BLOQUEADA_AGUARDANDO_COORDENADOR {txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54, coordenador=2}
+agencia-2-1  | 2026-12-05T23:01:28.434038539Z [Vetor [0, 0, 1]] 2PC_ABORTO_PRESUMIDO {txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54}
+agencia-2-1  | 2026-12-05T23:01:31.464311129Z [Vetor [0, 0, 6]] 2PC_DECISAO_ENVIADA {decisao=ABORT, txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54, para=0}
+agencia-2-1  | 2026-12-05T23:01:31.464628029Z [Vetor [0, 0, 7]] 2PC_DECISAO_ENVIADA {decisao=ABORT, txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54, para=1}
+agencia-1-1  | 2026-12-05T23:01:31.469825928Z [Vetor [78, 110, 115]] 2PC_ABORT_APLICADO {txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54, idConta=1, tipo=CREDITO, valor=12.0}
+agencia-0-1  | 2026-12-05T23:01:31.469834128Z [Vetor [83, 106, 115]] 2PC_ABORT_APLICADO {txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54, idConta=0, tipo=DEBITO, valor=12.0}
+agencia-2-1  | 2026-12-05T23:01:31.489099628Z [Vetor [84, 111, 118]] 2PC_CONCLUIDA {decisao=ABORT, txId=a3a1c652-5fbd-4694-b108-a30abb2c0d54}
+PS> Remove-Item Env:FALHA_2PC_2; dc up -d --no-deps agencia-2; ready
+ Container iceis4rev20261205195642-agencia-2-1 Recreate 
+ Container iceis4rev20261205195642-agencia-2-1 Recreated 
+ Container iceis4rev20261205195642-agencia-2-1 Starting 
+ Container iceis4rev20261205195642-agencia-2-1 Started 

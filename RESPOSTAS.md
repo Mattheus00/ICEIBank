@@ -232,3 +232,107 @@ A captura existente `app-conflito.png` mostra a pendência em conflito, saldo co
 A pessoa pode confundir uma estimativa local com dinheiro efetivamente disponível. Por isso a tela separa saldo confirmado e provisório e identifica pendências/conflitos. Depósitos e saques são persistidos com ID e vetor antes do primeiro envio, mesmo online; timeout conserva o mesmo ID para reconciliação. Uma operação já enviada com resultado incerto não pode ser descartada até confirmar seu resultado. O saldo provisório é uma estimativa, especialmente durante respostas perdidas; não garante saldo disponível no servidor. Transferências offline não foram implementadas.
 
 **Validação e evidências:** as imagens existentes são anteriores às correções. Reproduzir reconexão com a tela aberta (sem apertar Sincronizar), conflito com duas pendências, expiração do JWT e reinício do app. Capturar `Get-Date` junto das evidências. Desconectar o cliente sem derrubar a agência, pois reiniciar o backend apaga contas e recibos.
+
+---
+
+## Sprint 4 - funcionalidade adicional
+
+**Saga com compensação.** `POST /transferencias` aceita `"modo":"SAGA"` (qualquer outro valor de `modo` é rejeitado com 400). A líder debita, tenta creditar e, se o crédito for **recusado de forma definitiva** (HTTP 4xx, por exemplo conta inexistente), estorna o débito (`/saga/debitar`, `/saga/creditar`, `/saga/estornar`).
+
+- O estado de cada Saga (`INICIADA`, `DEBITADO`, `PENDENTE_CREDITO`, `COMPENSANDO`, `CONCLUIDA`, `COMPENSADA`, `ABORTADA`) é gravado em `estado-agencia-N.json`, então uma compensação pendente sobrevive a um reinício e é retomada pela tarefa periódica.
+- Se o resultado de um passo é desconhecido (timeout, queda), a Saga **não** compensa às cegas: o crédito fica `PENDENTE_CREDITO` e é refeito de forma idempotente; o cliente recebe 202 com `"resultado":"PENDENTE"` e pode consultar `GET /transferencias/{txId}`.
+- Cada passo aplicado fica em `sagaEtapas` com conta e valor reais. O estorno só devolve dinheiro se houver um débito da mesma Saga com a mesma conta e valor; se o débito nunca chegou, grava um cancelamento que impede um débito tardio. Repetir um passo com dados diferentes dá 409.
+
+Comparação no código:
+- **2PC:** reserva na fase 1; commit atômico na fase 2; participantes em dúvida não decidem sozinhos (podem bloquear).
+- **Saga:** o débito já aparece no saldo antes do crédito; em falha há janela intermediária + estorno; não há bloqueio de reserva, mas a compensação pode demorar enquanto uma agência estiver fora do ar.
+
+Evidência: `evidencias/sprint4/extra-saga.png`.
+
+---
+
+## Sprint 4 - Parte A (persistência e containers)
+
+1) Gravar em temporário + `fsync` + rename evita arquivo definitivo pela metade. Se a agência cair no meio de uma sobrescrita direta, o JSON pode ficar truncado e o próximo boot não carrega o estado.
+
+2) Sem volume, `docker compose down` + `up` apaga o disco efêmero do container: contas somem. No meio de um 2PC, o participante esqueceria a promessa (voto SIM) e poderia aplicar de novo ou perder a reserva — o protocolo quebraria.
+
+3) Sim: após reinício o vetor volta a `[0,0,0]`. Cenário: agência 0 registra evento `[5,2,1]`, cai, sobe e gera `[1,0,0]`. Nos logs mesclados, um evento novo parece “antes” de outro causalmente anterior. Correção simples: persistir o vetor no mesmo `estado-agencia-N.json` (ou carregar o máximo visto nos logs).
+
+4) Token compartilhado autentica “quem conhece o segredo”, não identidade por agência. Quem vazá-lo chama qualquer rota interna. Mais robusto: mTLS entre containers, rede Docker interna sem portas públicas para `/2pc`, ou JWT de serviço curto por peer. Na implementação, o token válido concede a autoridade `ROLE_INTERNO`, exigida pelo Spring Security em `/bully/**`, `/2pc/**` e `/saga/**` (só `GET /bully/lider` é público). A decisão usa o caminho já decodificado, então variações como `/%32pc/...` não escapam do filtro, e um JWT de cliente nunca basta para uma rota interna.
+
+A gravação atômica percorre o buffer inteiro, faz `fsync` do arquivo e do diretório (no Linux) e exige rename atômico, sem cair para uma troca não atômica. Se a gravação falhar, a memória volta ao último estado gravado, para que nenhuma decisão ou saldo não durável fique visível.
+
+---
+
+## Sprint 4 - Parte B (participante)
+
+1) Se gravasse depois de responder SIM e caísse entre as duas etapas, o coordenador poderia ter recebido SIM sem promessa em disco: no restart o participante não saberia que se comprometeu.
+
+2) Idempotente = repetir preparar/decidir não duplica efeito. A rede (timeouts + reentrega) pode reenviar a mesma mensagem; sem idempotência, débito/crédito dobrariam. Um preparar repetido com conta, valor ou coordenador diferentes do original é rejeitado com 409, em vez de receber o voto antigo. As rotas internas validam a entrada (`tipo` DEBITO/CREDITO, valor finito e positivo, coordenador válido, `decisao` COMMIT/ABORT) e respondem 400 sem mudar estado.
+
+3) Abortar sozinho após SIM quebraria o coordenador que já pode ter decidido COMMIT com base nesse voto. Só o coordenador (ou consulta a ele) resolve a dúvida.
+
+4) Sem reserva, duas transferências simultâneas poderiam ambas “ver” o mesmo saldo e ambas votar SIM, ultrapassando o dinheiro real. A reserva trava o valor no preparar.
+
+---
+
+## Sprint 4 - Parte C (coordenador)
+
+1) Gravar a decisão antes de comunicar é o ponto sem volta: se cair depois, ao voltar ainda sabe COMMIT/ABORT e reentrega. Ordem inversa: participantes poderiam aplicar COMMIT e o coordenador, ao voltar sem registro, presumiria ABORT — inconsistência. Por isso `/2pc/status` lê sob o mesmo monitor em que a decisão é gravada: um participante nunca vê uma decisão que ainda não está no disco.
+
+2) Aborto presumido na fase 1 é seguro porque COMMIT nunca foi gravado/enviado. Presumir COMMIT seria inseguro: algum participante pode ter votado NAO ou nem ter preparado.
+
+3) Não há problema: a líder chama `preparar`/`decidir` em si mesma via HTTP (ou o mesmo processo). Cada papel usa seu mapa (`coordenacoes` vs `participacoes`).
+
+4) O Sprint 2 debitava e depois publicava no RabbitMQ: o dinheiro podia sumir se a mensagem se perdesse. O 2PC garante atomicidade entre agências (tudo ou nada). Custo: mais latência (2 fases), e disponibilidade pior (bloqueio se o coordenador cair após SIM).
+
+---
+
+## Sprint 4 - Parte D (falhas)
+
+| Cenário | Feito | Esperado | Observado | Invariante |
+| ------- | ----- | -------- | --------- | ---------- |
+| 1 participante fora na fase 1 | sim | ABORT por timeout; reserva liberada | 422 com motivo "Agência não respondeu a tempo."; `reservado0=0` | soma intacta |
+| 2 participante-apos-votar | sim | ABORT + `2PC_RESOLVIDA_POR_CONSULTA` | log `2PC_RESOLVIDA_POR_CONSULTA` + `2PC_ABORT_APLICADO`; saldos iguais | ok |
+| 3 coordenador-antes-de-decidir | sim | `2PC_ABORTO_PRESUMIDO` + reservas liberadas | cliente 503; líder registrou aborto presumido e reentregou ABORT; `BLOQUEADA` depois `ABORT_APLICADO` | saldos iguais, reservas 0 |
+| 4 coordenador-apos-decidir | sim | COMMIT após restart (cliente pode ver 503) | `2PC_DECISAO_COMMIT` + falha injetada; ao voltar `DECISAO_ENVIADA` + `CONCLUIDA`; saldo -20/+20 | soma total preservada |
+| 5 bloqueio | sim | `2PC_BLOQUEADA...`, `reservado>0`, saque 422 | `reservado0=12`, saque do saldo total → 422; após `start` líder, `reservado0=0` | ok |
+
+Evidências: cenário 1 em [`participante-ausente.txt`](evidencias/sprint4/participante-ausente.txt); cenário 2 em [`falha-participante.png`](evidencias/sprint4/falha-participante.png) e [`.txt`](evidencias/sprint4/falha-participante.txt); cenário 3 em [`falha-coordenador.png`](evidencias/sprint4/falha-coordenador.png) e [`.txt`](evidencias/sprint4/falha-coordenador.txt); cenário 4 em [`coordenador-apos-decidir.png`](evidencias/sprint4/coordenador-apos-decidir.png) e [`.txt`](evidencias/sprint4/coordenador-apos-decidir.txt); cenário 5 em [`bloqueio.png`](evidencias/sprint4/bloqueio.png) e [`.txt`](evidencias/sprint4/bloqueio.txt); falha antes de aplicar em [`antes-de-aplicar.txt`](evidencias/sprint4/antes-de-aplicar.txt).
+
+1) Não há inconsistência: a decisão do coordenador (ABORT) vence; o participante em dúvida consulta `/2pc/status` e aplica ABORT, liberando a reserva.
+
+2) É falha de **disponibilidade (liveness)**: a safety (não commit divergente) se mantém; o progresso para.
+
+3) Para um banco real é problemático (cliente pensa que falhou, mas o dinheiro moveu). Mitigação implementada: a agência de entrada gera o `txId` antes de encaminhar à líder, e o 503 de coordenador inacessível devolve esse `txId` com `"resultado":"INDETERMINADO"` (nada foi aplicado ou o 2PC resolverá sozinho). O cliente consulta `GET /transferencias/{txId}` (ou o comprovante da Parte F) antes de tentar de novo. No cenário 4 a consulta devolveu `COMMIT` depois que a líder voltou.
+
+4) A nova líder **não** herda as coordenacões da antiga. Quem resolve é a líder antiga ao voltar (`recuperar` + reentrega) ou os participantes consultando o coordenador original gravado na participação. Faltaria: transferência de log de coordenação / eleição de coordenador de recuperação.
+
+---
+
+## Sprint 4 - Parte E (observabilidade)
+
+1) Sim, cresce sem limite. Política: arquivar/apagar `CONCLUIDA`/`ABORTADO` após TTL, mas **não** apagar cedo demais: um participante em dúvida ainda pode perguntar; apagar cedo demais força aborto presumido indevido se a decisão era COMMIT.
+
+2) O vetor mostra ordem causal entre “voto SIM”, “decisão” e “aplicação” mesmo com relógios de parede dessincronizados ou logs intercalados de containers diferentes.
+
+---
+
+## Sprint 4 - Parte F (LocalStack)
+
+1) Idempotência: `ConditionExpression: attribute_not_exists(txId)` no Put do DynamoDB, e `PutObject` condicional no S3 (`IfNoneMatch: '*'`). Numa reentrega o S3 responde 412, a função lê o comprovante já gravado e o índice usa o mesmo `emitidoEm`; o comprovante original nunca é sobrescrito. Cenário: SQS reentrega a mesma mensagem após timeout da Lambda (testado reenviando a mensagem à fila: `emitidoEm` preservado).
+
+2) `batchItemFailures` devolve só as mensagens que falharam; as outras do lote são confirmadas. Lançar exceção no handler inteiro reprocessaria o lote todo, inclusive as já gravadas com sucesso (desperdício; ainda protegido pela idempotência, mas pior).
+
+3) Aceitável só como melhor esforço didático. Com **outbox**: gravar a decisão e um registro `outbox` no mesmo `estado.salvar()`; um poller publica no SNS e marca como enviado — sobrevive à queda entre decidir e publicar.
+
+4) Containers: bom para estado longo, líder Bully, 2PC e sockets. Serverless: bom para picos de comprovantes, sem servidor ocioso; cold start e limite de tempo atrapalham coordenação 2PC (que precisa de timers, reentrega e estado durável entre invocações).
+
+5) Na AWS real: IAM fine-grained, quotas, cold start maior, custos por request, eventual consistency em alguns serviços, e VPC/security groups — o LocalStack simplifica permissões e latência.
+
+---
+
+## Sprint 4 - cenários de teste (rascunho operacional)
+
+Antes de cada cenário: anotar `Soma-Saldos`. Depois: nenhuma reserva presa e soma igual (exceto COMMIT bem-sucedido, em que a soma total de todas as contas permanece igual — dinheiro só muda de conta).

@@ -1,0 +1,50 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T20:00:39.5735325-03:00
+PS> $env:FALHA_2PC_2='coordenador-apos-decidir'; dc up -d --no-deps agencia-2
+ Container iceis4rev20261205195642-agencia-2-1 Recreate 
+ Container iceis4rev20261205195642-agencia-2-1 Recreated 
+ Container iceis4rev20261205195642-agencia-2-1 Starting 
+ Container iceis4rev20261205195642-agencia-2-1 Started 
+PS> ready; balances
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":900.0,"reservado":0.0,"disponivel":900.0,"vetorAtual":[58,71,115]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":300.0,"reservado":0.0,"disponivel":300.0,"vetorAtual":[41,73,115]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[0,0,4]}
+Soma (0, 1, 2) = 1300   |   Total reservado = 0
+PS> tx 20 1 503
+POST http://127.0.0.1:14000/transferencias {"idOrigem":0,"idDestino":1,"valor":20}
+HTTP 503  {"txId":"3bee6e01-c119-4642-996a-9efd646cdf66","resultado":"INDETERMINADO","erro":"Coordenador indisponível. Ou nada foi aplicado, ou o 2PC resolverá sozinho; consulte GET /transferencias/3bee6e01-c119-4642-996a-9efd646cdf66 (ou o comprovante) antes de tentar de novo."}
+PS> ready; settled; conferirDecisao COMMIT; balances
+GET http://127.0.0.1:14000/transferencias/3bee6e01-c119-4642-996a-9efd646cdf66 
+HTTP 200  {"txId":"3bee6e01-c119-4642-996a-9efd646cdf66","resultado":"COMMIT","motivos":[],"pendentesDeConfirmacao":[],"mensagem":"Transferência concluída (2PC COMMIT)."}
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":880.0,"reservado":0.0,"disponivel":880.0,"vetorAtual":[69,82,115]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":320.0,"reservado":0.0,"disponivel":320.0,"vetorAtual":[41,89,115]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[69,89,118]}
+Soma (0, 1, 2) = 1300   |   Total reservado = 0
+PS> logs $tid
+agencia-2-1  | 2026-12-05T23:00:48.528862856Z [Vetor [0, 0, 5]] 2PC_INICIO {idOrigem=0, idDestino=1, valor=20.0, txId=3bee6e01-c119-4642-996a-9efd646cdf66}
+agencia-2-1  | 2026-12-05T23:00:48.531706656Z [Vetor [0, 0, 6]] 2PC_PREPARAR_ENVIADO {para=0, txId=3bee6e01-c119-4642-996a-9efd646cdf66, operacao={tipo=DEBITO, idConta=0, valor=20.0}}
+agencia-2-1  | 2026-12-05T23:00:48.532026256Z [Vetor [0, 0, 7]] 2PC_PREPARAR_ENVIADO {para=1, txId=3bee6e01-c119-4642-996a-9efd646cdf66, operacao={tipo=CREDITO, idConta=1, valor=20.0}}
+agencia-0-1  | 2026-12-05T23:00:48.546920154Z [Vetor [60, 71, 115]] 2PC_VOTO_SIM {txId=3bee6e01-c119-4642-996a-9efd646cdf66, idConta=0, operacao={valor=20.0, tipo=DEBITO, idConta=0}}
+agencia-1-1  | 2026-12-05T23:00:48.556893152Z [Vetor [41, 75, 115]] 2PC_VOTO_SIM {txId=3bee6e01-c119-4642-996a-9efd646cdf66, idConta=1, operacao={valor=20.0, idConta=1, tipo=CREDITO}}
+agencia-2-1  | 2026-12-05T23:00:48.569629751Z [Vetor [61, 76, 118]] 2PC_DECISAO_COMMIT {txId=3bee6e01-c119-4642-996a-9efd646cdf66}
+agencia-2-1  | 2026-12-05T23:00:48.570782051Z [FALHA INJETADA] coordenador-apos-decidir: derrubando a agência 2 agora
+agencia-1-1  | 2026-12-05T23:00:48.913462207Z [Vetor [41, 78, 115]] 2PC_BLOQUEADA_AGUARDANDO_COORDENADOR {coordenador=2, txId=3bee6e01-c119-4642-996a-9efd646cdf66}
+agencia-0-1  | 2026-12-05T23:00:48.971980799Z [Vetor [63, 82, 115]] 2PC_BLOQUEADA_AGUARDANDO_COORDENADOR {txId=3bee6e01-c119-4642-996a-9efd646cdf66, coordenador=2}
+agencia-1-1  | 2026-12-05T23:00:54.927768373Z [Vetor [41, 85, 115]] 2PC_RESOLVIDA_POR_CONSULTA {txId=3bee6e01-c119-4642-996a-9efd646cdf66, decisao=COMMIT}
+agencia-1-1  | 2026-12-05T23:00:54.928061173Z [Vetor [41, 86, 115]] 2PC_COMMIT_APLICADO {txId=3bee6e01-c119-4642-996a-9efd646cdf66, idConta=1, tipo=CREDITO, valor=20.0}
+agencia-0-1  | 2026-12-05T23:00:54.978893658Z [Vetor [65, 82, 115]] 2PC_RESOLVIDA_POR_CONSULTA {decisao=COMMIT, txId=3bee6e01-c119-4642-996a-9efd646cdf66}
+agencia-0-1  | 2026-12-05T23:00:54.979074558Z [Vetor [66, 82, 115]] 2PC_COMMIT_APLICADO {txId=3bee6e01-c119-4642-996a-9efd646cdf66, idConta=0, tipo=DEBITO, valor=20.0}
+agencia-2-1  | 2026-12-05T23:00:56.572469182Z [Vetor [0, 0, 5]] 2PC_DECISAO_ENVIADA {para=0, decisao=COMMIT, txId=3bee6e01-c119-4642-996a-9efd646cdf66}
+agencia-2-1  | 2026-12-05T23:00:56.572781182Z [Vetor [0, 0, 6]] 2PC_DECISAO_ENVIADA {para=1, decisao=COMMIT, txId=3bee6e01-c119-4642-996a-9efd646cdf66}
+agencia-2-1  | 2026-12-05T23:00:56.598879474Z [Vetor [69, 89, 118]] 2PC_CONCLUIDA {txId=3bee6e01-c119-4642-996a-9efd646cdf66, decisao=COMMIT}
+PS> apiBase; api cloud "$base/$tid" $null @{} 404
+http://127.0.0.1:14566/restapis/kdo41ktkjk/dev/_user_request_/comprovantes
+GET http://127.0.0.1:14566/restapis/kdo41ktkjk/dev/_user_request_/comprovantes/3bee6e01-c119-4642-996a-9efd646cdf66 
+HTTP 404  {"erro":"Comprovante não encontrado."}
