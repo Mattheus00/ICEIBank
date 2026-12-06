@@ -1,12 +1,12 @@
 package com.iceibank.agencia.log;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.iceibank.agencia.config.ConfigAgencias;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -21,7 +21,7 @@ public class RegistroEventos {
     private final ObjectMapper mapper = new ObjectMapper();
 
     public RegistroEventos(String nomeAgencia) throws IOException {
-        this(nomeAgencia, Paths.get("data"));
+        this(nomeAgencia, ConfigAgencias.DATA_DIR);
     }
 
     public RegistroEventos(String nomeAgencia, Path pastaDados) throws IOException {

@@ -167,7 +167,7 @@ class OperacoesContaServiceSyncTest {
     }
 
     @Test
-    void escritasConcorrentesNaoPerdemSaldoECreditoRemotoContinuaFuncionando() throws Exception {
+    void escritasConcorrentesNaoPerdemSaldo() throws Exception {
         var pool = Executors.newFixedThreadPool(4);
         try {
             var tarefas = new java.util.ArrayList<java.util.concurrent.Future<?>>();
@@ -175,13 +175,20 @@ class OperacoesContaServiceSyncTest {
                 tarefas.add(pool.submit(() -> service.depositar(3, 1)));
             }
             for (var tarefa : tarefas) tarefa.get(3, TimeUnit.SECONDS);
-            service.criarConta(6, "Bia", 0);
-            service.debitarParaTransferencia(3, 6, 10);
-            service.creditarRemoto(6, 5, 1, new int[]{0, 2, 0});
-            assertEquals(110.0, (Double) service.snapshot(3).get("saldo"));
-            assertEquals(15.0, (Double) service.snapshot(6).get("saldo"));
+            assertEquals(120.0, (Double) service.snapshot(3).get("saldo"));
+            assertEquals(120.0, (Double) service.snapshot(3).get("disponivel"));
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void saqueRespeitaSaldoDisponivelComReserva() throws Exception {
+        Conta conta = service.getContas().get(3);
+        conta.setReservado(40);
+        assertThrows(ResponseStatusException.class, () -> service.sacar(3, 70));
+        assertEquals(100.0, (Double) service.snapshot(3).get("saldo"));
+        service.sacar(3, 50);
+        assertEquals(50.0, (Double) service.snapshot(3).get("saldo"));
     }
 }

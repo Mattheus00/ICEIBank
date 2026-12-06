@@ -1,0 +1,27 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T19:58:20.6538331-03:00
+PS> dc up -d
+ Container iceis4rev20261205195642-agencia-0-1 Running 
+ Container iceis4rev20261205195642-agencia-1-1 Running 
+ Container iceis4rev20261205195642-agencia-2-1 Running 
+ Container iceis4rev20261205195642-localstack-1 Running 
+PS> dc ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+SERVICE      STATUS                        PORTS
+agencia-0    Up About a minute             127.0.0.1:14000->4000/tcp
+agencia-1    Up About a minute             127.0.0.1:14001->4001/tcp
+agencia-2    Up About a minute             127.0.0.1:14002->4002/tcp
+localstack   Up About a minute (healthy)   127.0.0.1:14566->4566/tcp
+PS> 0..2 | ForEach-Object {api $_ /health $null @{}; api $_ /bully/lider $null @{}}
+GET http://127.0.0.1:14000/health 
+HTTP 200  {"contas":0,"agencia":0,"status":"UP","vetor":"[4, 2, 9]"}
+GET http://127.0.0.1:14000/bully/lider 
+HTTP 200  {"idAgencia":0,"liderAtual":2,"estado":"CONHECIDO"}
+GET http://127.0.0.1:14001/health 
+HTTP 200  {"vetor":"[3, 3, 10]","status":"UP","agencia":1,"contas":0}
+GET http://127.0.0.1:14001/bully/lider 
+HTTP 200  {"idAgencia":1,"liderAtual":2,"estado":"CONHECIDO"}
+GET http://127.0.0.1:14002/health 
+HTTP 200  {"status":"UP","agencia":2,"contas":0,"vetor":"[3, 2, 10]"}
+GET http://127.0.0.1:14002/bully/lider 
+HTTP 200  {"idAgencia":2,"liderAtual":2,"estado":"CONHECIDO"}

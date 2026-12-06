@@ -2,6 +2,7 @@ package com.iceibank.agencia.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 
 public class CriarContaRequest {
 
@@ -11,6 +12,7 @@ public class CriarContaRequest {
     @NotBlank
     private String nomeAluno;
 
+    @PositiveOrZero
     private Double saldoInicial;
 
     public Integer getId() {

@@ -20,9 +20,11 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtFilter jwtFilter;
+    private final AutenticacaoInternaFilter autenticacaoInternaFilter;
 
-    public SecurityConfig(JwtFilter jwtFilter) {
+    public SecurityConfig(JwtFilter jwtFilter, AutenticacaoInternaFilter autenticacaoInternaFilter) {
         this.jwtFilter = jwtFilter;
+        this.autenticacaoInternaFilter = autenticacaoInternaFilter;
     }
 
     @Bean
@@ -34,9 +36,12 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/auth/login", "/health").permitAll()
-                        .requestMatchers("/bully/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/bully/lider").permitAll()
+                        .requestMatchers("/bully/**", "/2pc/**", "/saga/**")
+                        .hasRole(AutenticacaoInternaFilter.ROLE)
                         .anyRequest().authenticated()
                 )
+                .addFilterBefore(autenticacaoInternaFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

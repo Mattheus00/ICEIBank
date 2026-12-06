@@ -1,0 +1,22 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T19:58:21.6278684-03:00
+PS> 0..2 | ForEach-Object {api $_ /contas @{id=$_;nomeAluno="Teste $_";saldoInicial=@(1000,200,100)[$_]} $auth 201}
+POST http://127.0.0.1:14000/contas {"id":0,"nomeAluno":"Teste 0","saldoInicial":1000}
+HTTP 201  {"id":0,"nomeAluno":"Teste 0","saldo":1000.0,"reservado":0.0}
+POST http://127.0.0.1:14001/contas {"id":1,"nomeAluno":"Teste 1","saldoInicial":200}
+HTTP 201  {"id":1,"nomeAluno":"Teste 1","saldo":200.0,"reservado":0.0}
+POST http://127.0.0.1:14002/contas {"id":2,"nomeAluno":"Teste 2","saldoInicial":100}
+HTTP 201  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0}
+PS> api 0 /contas/0
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":1000.0,"reservado":0.0,"disponivel":1000.0,"vetorAtual":[5,2,9]}
+PS> docker inspect (dc ps -q agencia-0) --format '{{range .Mounts}}{{.Name}} -> {{.Destination}}{{end}}'
+iceis4rev20261205195642_dados-0 -> /dados
+PS> dc restart agencia-0
+ Container iceis4rev20261205195642-agencia-0-1 Restarting 
+ Container iceis4rev20261205195642-agencia-0-1 Started 
+PS> ready
+PS> api 0 /contas/0
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":1000.0,"reservado":0.0,"disponivel":1000.0,"vetorAtual":[4,7,15]}

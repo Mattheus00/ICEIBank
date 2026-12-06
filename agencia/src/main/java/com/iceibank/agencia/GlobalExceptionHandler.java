@@ -3,6 +3,7 @@ package com.iceibank.agencia;
 import com.iceibank.agencia.service.OperacoesContaService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -20,6 +21,11 @@ public class GlobalExceptionHandler {
                 .map(err -> err.getField() + ": " + err.getDefaultMessage())
                 .orElse("Requisição inválida.");
         return ResponseEntity.badRequest().body(Map.of("erro", msg));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> jsonInvalido(HttpMessageNotReadableException ex) {
+        return ResponseEntity.badRequest().body(Map.of("erro", "Corpo JSON inválido ou com tipos incorretos."));
     }
 
     @ExceptionHandler(OperacoesContaService.ConflitoSincronizacaoException.class)

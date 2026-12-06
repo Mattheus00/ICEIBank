@@ -31,13 +31,16 @@ public class JwtFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-        String path = request.getRequestURI();
+        String path = AutenticacaoInternaFilter.caminho(request);
         String method = request.getMethod();
 
+        // Rotas internas são autenticadas pelo token interno; GET /bully/lider é público.
         if ("OPTIONS".equalsIgnoreCase(method)
                 || path.equals("/auth/login")
                 || path.equals("/health")
-                || path.startsWith("/bully/")) {
+                || path.startsWith("/bully/")
+                || path.startsWith("/2pc/")
+                || path.startsWith("/saga/")) {
             filterChain.doFilter(request, response);
             return;
         }

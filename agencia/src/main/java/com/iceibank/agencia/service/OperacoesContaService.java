@@ -5,6 +5,8 @@ import com.iceibank.agencia.clock.RelogioVetorial;
 import com.iceibank.agencia.config.ConfigAgencias;
 import com.iceibank.agencia.log.RegistroEventos;
 import com.iceibank.agencia.model.Conta;
+import com.iceibank.agencia.persistencia.EstadoDuravel;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -18,14 +20,30 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class OperacoesContaService {
 
-    // O monitor do relógio também é usado pelos eventos Bully. Assim a comparação
-    // do vetor e a alteração do saldo não podem ser intercaladas com uma eleição.
+    // O monitor do relógio também é usado pelos eventos Bully e pelo 2PC. Assim a
+    // comparação do vetor e a alteração do saldo não podem ser intercaladas.
     private final int idAgencia;
+    private final EstadoDuravel estado;
     private final ConcurrentHashMap<Integer, Conta> contas;
     private final RelogioVetorial relogio;
     private final RegistroEventos registro;
     private final ConcurrentHashMap<String, Recibo> recibos = new ConcurrentHashMap<>();
 
+    @Autowired
+    public OperacoesContaService(
+            int idAgencia,
+            EstadoDuravel estado,
+            RelogioVetorial relogio,
+            RegistroEventos registro
+    ) {
+        this.idAgencia = idAgencia;
+        this.estado = estado;
+        this.contas = estado.getContas();
+        this.relogio = relogio;
+        this.registro = registro;
+    }
+
+    /** Construtor de teste: mapa em memória sem persistência. */
     public OperacoesContaService(
             int idAgencia,
             ConcurrentHashMap<Integer, Conta> contas,
@@ -33,9 +51,28 @@ public class OperacoesContaService {
             RegistroEventos registro
     ) {
         this.idAgencia = idAgencia;
+        this.estado = null;
         this.contas = contas;
         this.relogio = relogio;
         this.registro = registro;
+    }
+
+    public Object monitor() {
+        return relogio;
+    }
+
+    public ConcurrentHashMap<Integer, Conta> getContas() {
+        return contas;
+    }
+
+    public EstadoDuravel getEstado() {
+        return estado;
+    }
+
+    public void persistir() throws IOException {
+        if (estado != null) {
+            estado.salvar();
+        }
     }
 
     public Map<String, Object> snapshot(int id) {
@@ -53,18 +90,22 @@ public class OperacoesContaService {
             if (ConfigAgencias.agenciaResponsavel(id) != idAgencia) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conta " + id + " não pertence a esta agência.");
             }
+            if (!Double.isFinite(saldoInicial) || saldoInicial < 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Saldo inicial deve ser um número finito maior ou igual a zero.");
+            }
             if (contas.containsKey(id)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Conta já existe.");
             }
             int[] vetor = relogio.eventoLocal();
             Conta conta = new Conta(id, nomeAluno, saldoInicial);
             contas.put(id, conta);
+            persistir();
             Map<String, Object> detalhes = new LinkedHashMap<>();
             detalhes.put("id", id);
             detalhes.put("nomeAluno", nomeAluno);
             detalhes.put("saldoInicial", saldoInicial);
             registro.registrar("CRIAR_CONTA", vetor, detalhes);
-            return new Conta(conta.getId(), conta.getNomeAluno(), conta.getSaldo());
+            return copiaSimples(conta);
         }
     }
 
@@ -73,29 +114,31 @@ public class OperacoesContaService {
             Conta conta = exigirConta(id);
             int[] vetor = relogio.eventoLocal();
             conta.setSaldo(conta.getSaldo() + valor);
+            persistir();
             Map<String, Object> detalhes = new LinkedHashMap<>();
             detalhes.put("id", id);
             detalhes.put("valor", valor);
             detalhes.put("novoSaldo", conta.getSaldo());
             registro.registrar("DEPOSITO", vetor, detalhes);
-            return new Conta(conta.getId(), conta.getNomeAluno(), conta.getSaldo());
+            return copiaSimples(conta);
         }
     }
 
     public Conta sacar(int id, double valor) throws IOException {
         synchronized (relogio) {
             Conta conta = exigirConta(id);
-            if (conta.getSaldo() < valor) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Saldo insuficiente.");
+            if (conta.getDisponivel() < valor) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Saldo insuficiente.");
             }
             int[] vetor = relogio.eventoLocal();
             conta.setSaldo(conta.getSaldo() - valor);
+            persistir();
             Map<String, Object> detalhes = new LinkedHashMap<>();
             detalhes.put("id", id);
             detalhes.put("valor", valor);
             detalhes.put("novoSaldo", conta.getSaldo());
             registro.registrar("SAQUE", vetor, detalhes);
-            return new Conta(conta.getId(), conta.getNomeAluno(), conta.getSaldo());
+            return copiaSimples(conta);
         }
     }
 
@@ -160,8 +203,8 @@ public class OperacoesContaService {
                 throw new ConflitoSincronizacaoException(conflito);
             }
 
-            if (tipoNorm.equals("SAQUE") && conta.getSaldo() < valor) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Saldo insuficiente.");
+            if (tipoNorm.equals("SAQUE") && conta.getDisponivel() < valor) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Saldo insuficiente.");
             }
 
             if (tipoNorm.equals("DEPOSITO")) {
@@ -171,6 +214,7 @@ public class OperacoesContaService {
             }
 
             int[] vetorNovo = relogio.eventoLocal();
+            persistir();
             Map<String, Object> detalhes = new LinkedHashMap<>();
             detalhes.put("id", id);
             detalhes.put("tipo", tipoNorm);
@@ -194,80 +238,6 @@ public class OperacoesContaService {
         }
     }
 
-    /** Débito da transferência; retorna se o destino é local. Publicação RabbitMQ fica fora do lock. */
-    public ResultadoDebitoTransferencia debitarParaTransferencia(int idOrigem, int idDestino, double valor)
-            throws IOException {
-        synchronized (relogio) {
-            Conta origem = contas.get(idOrigem);
-            if (origem == null) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Conta de origem não encontrada nesta agência.");
-            }
-            if (origem.getSaldo() < valor) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Saldo insuficiente.");
-            }
-
-            int agenciaDestino = ConfigAgencias.agenciaResponsavel(idDestino);
-            int[] vetorDebito = relogio.eventoLocal();
-            origem.setSaldo(origem.getSaldo() - valor);
-            Map<String, Object> detalhesDebito = new LinkedHashMap<>();
-            detalhesDebito.put("idOrigem", idOrigem);
-            detalhesDebito.put("idDestino", idDestino);
-            detalhesDebito.put("valor", valor);
-            registro.registrar("TRANSFERENCIA_DEBITO", vetorDebito, detalhesDebito);
-
-            if (agenciaDestino == idAgencia) {
-                Conta destino = contas.get(idDestino);
-                if (destino == null) {
-                    origem.setSaldo(origem.getSaldo() + valor);
-                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Conta de destino não encontrada.");
-                }
-                int[] vetorCredito = relogio.eventoLocal();
-                destino.setSaldo(destino.getSaldo() + valor);
-                Map<String, Object> detalhesCredito = new LinkedHashMap<>();
-                detalhesCredito.put("idOrigem", idOrigem);
-                detalhesCredito.put("idDestino", idDestino);
-                detalhesCredito.put("valor", valor);
-                registro.registrar("TRANSFERENCIA_CREDITO", vetorCredito, detalhesCredito);
-                return new ResultadoDebitoTransferencia(true, agenciaDestino, null);
-            }
-
-            int[] vetorEnvio = relogio.aoEnviar();
-            return new ResultadoDebitoTransferencia(false, agenciaDestino, vetorEnvio);
-        }
-    }
-
-    public void creditarRemoto(int idConta, double valor, int origemAgencia, int[] vetorEnvio) throws IOException {
-        synchronized (relogio) {
-            int[] vetor = relogio.aoReceber(vetorEnvio);
-            Conta conta = contas.get(idConta);
-            Map<String, Object> detalhes = new LinkedHashMap<>();
-            detalhes.put("idConta", idConta);
-            detalhes.put("valor", valor);
-            detalhes.put("origemAgencia", origemAgencia);
-
-            if (conta == null) {
-                detalhes.put("motivo", "conta nao encontrada");
-                registro.registrar("CREDITO_REMOTO_FALHOU", vetor, detalhes);
-                throw new ContaAusenteException("conta nao encontrada");
-            }
-
-            conta.setSaldo(conta.getSaldo() + valor);
-            registro.registrar("TRANSFERENCIA_CREDITO_REMOTO", vetor, detalhes);
-        }
-    }
-
-    public void registrarDeadLetter(Map<String, Object> mensagem) throws IOException {
-        synchronized (relogio) {
-            int[] vetor = relogio.eventoLocal();
-            Map<String, Object> detalhes = new LinkedHashMap<>();
-            detalhes.put("idConta", mensagem.get("idConta"));
-            detalhes.put("valor", mensagem.get("valor"));
-            detalhes.put("origemAgencia", mensagem.get("origemAgencia"));
-            detalhes.put("motivo", "mensagem enviada para dead-letter (conta nao encontrada)");
-            registro.registrar("DEAD_LETTER", vetor, detalhes);
-        }
-    }
-
     private Conta exigirConta(int id) {
         Conta conta = contas.get(id);
         if (conta == null) {
@@ -276,16 +246,22 @@ public class OperacoesContaService {
         return conta;
     }
 
+    private Conta copiaSimples(Conta conta) {
+        Conta copia = new Conta(conta.getId(), conta.getNomeAluno(), conta.getSaldo());
+        copia.setReservado(conta.getReservado());
+        return copia;
+    }
+
     private Map<String, Object> copiaConta(Conta conta, int[] vetor) {
         Map<String, Object> copia = new LinkedHashMap<>();
         copia.put("id", conta.getId());
         copia.put("nomeAluno", conta.getNomeAluno());
         copia.put("saldo", conta.getSaldo());
+        copia.put("reservado", conta.getReservado());
+        copia.put("disponivel", conta.getDisponivel());
         copia.put("vetorAtual", ComparadorVetores.paraLista(vetor));
         return copia;
     }
-
-    public record ResultadoDebitoTransferencia(boolean local, int agenciaDestino, int[] vetorEnvio) {}
 
     private record Recibo(String assinatura, Map<String, Object> resposta) {}
 
@@ -299,12 +275,6 @@ public class OperacoesContaService {
 
         public Map<String, Object> getCorpo() {
             return corpo;
-        }
-    }
-
-    public static class ContaAusenteException extends RuntimeException {
-        public ContaAusenteException(String message) {
-            super(message);
         }
     }
 }

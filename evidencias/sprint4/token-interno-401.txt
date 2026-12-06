@@ -1,0 +1,20 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T20:02:31.7237412-03:00
+PS> api 0 /2pc/transacoes $null @{} 401
+GET http://127.0.0.1:14000/2pc/transacoes 
+HTTP 401  {"erro":"Token interno ausente ou inválido."}
+PS> api 0 /2pc/transacoes $null $auth 401
+GET http://127.0.0.1:14000/2pc/transacoes 
+HTTP 401  {"erro":"Token interno ausente ou inválido."}
+PS> api 0 /bully/eleicao @{} @{} 401
+POST http://127.0.0.1:14000/bully/eleicao {}
+HTTP 401  {"erro":"Token interno ausente ou inválido."}
+PS> api 0 /saga/debitar @{} @{} 401
+POST http://127.0.0.1:14000/saga/debitar {}
+HTTP 401  {"erro":"Token interno ausente ou inválido."}
+PS> api 0 /bully/lider $null @{}
+GET http://127.0.0.1:14000/bully/lider 
+HTTP 200  {"idAgencia":0,"liderAtual":2,"estado":"CONHECIDO"}
+PS> (Invoke-WebRequest http://127.0.0.1:14000/2pc/transacoes -Headers $interno).StatusCode
+200

@@ -4,8 +4,8 @@ agencia/target/
 *.jar
 *.war
 
-# Runtime logs
-agencia/data/*.jsonl
+# Runtime logs / estado local
+agencia/data/
 
 # IDE
 .idea/
@@ -24,6 +24,9 @@ desktop.ini
 # Env / secrets locais
 .env
 *.local
+
+# Serverless build
+serverless/build/
 
 # Flutter / Dart
 app_mobile/.dart_tool/
