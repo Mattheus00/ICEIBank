@@ -15,6 +15,9 @@ public class TransferenciaRequest {
     @Positive
     private Double valor;
 
+    /** "2PC" (padrão) ou "SAGA". */
+    private String modo;
+
     public Integer getIdOrigem() {
         return idOrigem;
     }
@@ -37,5 +40,13 @@ public class TransferenciaRequest {
 
     public void setValor(Double valor) {
         this.valor = valor;
+    }
+
+    public String getModo() {
+        return modo;
+    }
+
+    public void setModo(String modo) {
+        this.modo = modo;
     }
 }

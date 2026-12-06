@@ -1,0 +1,40 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T19:58:34.7340336-03:00
+PS> api 0 /bully/lider $null @{}
+GET http://127.0.0.1:14000/bully/lider 
+HTTP 200  {"idAgencia":0,"liderAtual":2,"estado":"CONHECIDO"}
+PS> balances
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":1000.0,"reservado":0.0,"disponivel":1000.0,"vetorAtual":[4,7,15]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":200.0,"reservado":0.0,"disponivel":200.0,"vetorAtual":[3,8,17]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[3,7,17]}
+Soma (0, 1, 2) = 1300   |   Total reservado = 0
+PS> tx 100
+POST http://127.0.0.1:14000/transferencias {"idOrigem":0,"idDestino":1,"valor":100}
+HTTP 200  {"txId":"d648bbc6-e73c-4c6c-9cbe-992c29282ca3","resultado":"COMMIT","motivos":[],"pendentesDeConfirmacao":[],"mensagem":"Transferência concluída (2PC COMMIT)."}
+PS> settled; balances
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":900.0,"reservado":0.0,"disponivel":900.0,"vetorAtual":[12,11,24]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":300.0,"reservado":0.0,"disponivel":300.0,"vetorAtual":[10,16,27]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[10,16,30]}
+Soma (0, 1, 2) = 1300   |   Total reservado = 0
+PS> logs $tid
+agencia-2-1  | 2026-12-05T22:58:34.942272508Z [Vetor [3, 7, 18]] 2PC_INICIO {idOrigem=0, idDestino=1, valor=100.0, txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3}
+agencia-2-1  | 2026-12-05T22:58:34.945870508Z [Vetor [3, 7, 19]] 2PC_PREPARAR_ENVIADO {txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3, operacao={idConta=0, valor=100.0, tipo=DEBITO}, para=0}
+agencia-2-1  | 2026-12-05T22:58:34.946339108Z [Vetor [3, 7, 20]] 2PC_PREPARAR_ENVIADO {txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3, operacao={idConta=1, valor=100.0, tipo=CREDITO}, para=1}
+agencia-1-1  | 2026-12-05T22:58:34.972468508Z [Vetor [3, 10, 20]] 2PC_VOTO_SIM {txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3, idConta=1, operacao={tipo=CREDITO, idConta=1, valor=100.0}}
+agencia-0-1  | 2026-12-05T22:58:34.979557108Z [Vetor [6, 7, 19]] 2PC_VOTO_SIM {txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3, idConta=0, operacao={tipo=DEBITO, idConta=0, valor=100.0}}
+agencia-2-1  | 2026-12-05T22:58:34.988058708Z [Vetor [7, 11, 23]] 2PC_DECISAO_COMMIT {txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3}
+agencia-2-1  | 2026-12-05T22:58:34.993119908Z [Vetor [7, 11, 24]] 2PC_DECISAO_ENVIADA {txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3, decisao=COMMIT, para=0}
+agencia-2-1  | 2026-12-05T22:58:34.993509308Z [Vetor [7, 11, 25]] 2PC_DECISAO_ENVIADA {txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3, decisao=COMMIT, para=1}
+agencia-0-1  | 2026-12-05T22:58:35.000148308Z [Vetor [9, 11, 24]] 2PC_COMMIT_APLICADO {txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3, idConta=0, tipo=DEBITO, valor=100.0}
+agencia-1-1  | 2026-12-05T22:58:35.001749508Z [Vetor [7, 13, 25]] 2PC_COMMIT_APLICADO {txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3, idConta=1, tipo=CREDITO, valor=100.0}
+agencia-0-1  | 2026-12-05T22:58:35.018560308Z [Vetor [11, 11, 24]] 2PC_RESOLVIDA_POR_CONSULTA {decisao=COMMIT, txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3}
+agencia-2-1  | 2026-12-05T22:58:35.026269108Z [Vetor [10, 11, 27]] 2PC_DECISAO_ENVIADA {txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3, decisao=COMMIT, para=1}
+agencia-2-1  | 2026-12-05T22:58:35.042346609Z [Vetor [10, 14, 29]] 2PC_CONCLUIDA {decisao=COMMIT, txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3}
+agencia-2-1  | 2026-12-05T22:58:35.626269209Z [Vetor [10, 16, 31]] NUVEM_EVENTO_PUBLICADO {txId=d648bbc6-e73c-4c6c-9cbe-992c29282ca3}
