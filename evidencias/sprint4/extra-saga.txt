@@ -1,0 +1,50 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T20:02:19.8565570-03:00
+PS> balances
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":871.0,"reservado":0.0,"disponivel":871.0,"vetorAtual":[100,125,136]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":329.0,"reservado":0.0,"disponivel":329.0,"vetorAtual":[98,126,137]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[98,125,137]}
+Soma (0, 1, 2) = 1300   |   Total reservado = 0
+PS> tx 25 1 200 SAGA
+POST http://127.0.0.1:14000/transferencias {"idOrigem":0,"idDestino":1,"valor":25,"modo":"SAGA"}
+HTTP 200  {"txId":"809b941e-3311-464f-aa6a-51620a1ed1ac","modo":"SAGA","estado":"CONCLUIDA","resultado":"COMMIT","mensagem":"Transferência concluída (Saga)."}
+PS> logs $tid | Select-String 'SAGA_'
+
+agencia-2-1  | 2026-12-05T23:02:20.296041880Z [Vetor [98, 125, 138]] SAGA_INICIO {idOrigem=0, idDestino=1, valor=25.0, txId=809b941e-3311-464f-aa6a-51620a1ed1ac}
+agencia-0-1  | 2026-12-05T23:02:20.321671180Z [Vetor [101, 125, 136]] SAGA_DEBITO_APLICADO {valor=25.0, idConta=0, txId=809b941e-3311-464f-aa6a-51620a1ed1ac}
+agencia-2-1  | 2026-12-05T23:02:20.334889080Z [Vetor [98, 125, 139]] SAGA_DEBITADO {txId=809b941e-3311-464f-aa6a-51620a1ed1ac}
+agencia-1-1  | 2026-12-05T23:02:20.365969779Z [Vetor [98, 127, 137]] SAGA_CREDITO_APLICADO {valor=25.0, txId=809b941e-3311-464f-aa6a-51620a1ed1ac, idConta=1}
+agencia-2-1  | 2026-12-05T23:02:20.378643779Z [Vetor [98, 125, 140]] SAGA_CONCLUIDA {txId=809b941e-3311-464f-aa6a-51620a1ed1ac}
+
+PS> balances
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":846.0,"reservado":0.0,"disponivel":846.0,"vetorAtual":[101,125,136]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":354.0,"reservado":0.0,"disponivel":354.0,"vetorAtual":[98,127,137]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[98,125,140]}
+Soma (0, 1, 2) = 1300   |   Total reservado = 0
+PS> tx 10 99 422 SAGA
+POST http://127.0.0.1:14000/transferencias {"idOrigem":0,"idDestino":99,"valor":10,"modo":"SAGA"}
+HTTP 422  {"txId":"51088343-6183-4fea-9bf7-421eb1f0069e","modo":"SAGA","estado":"COMPENSADA","resultado":"ABORT","erro":"Crédito recusado: 404 {\"erro\":\"Conta não encontrada nesta agência.\"} Débito compensado (estornado ou cancelado)."}
+PS> logs $tid | Select-String 'SAGA_'
+
+agencia-2-1  | 2026-12-05T23:02:20.847803877Z [Vetor [98, 125, 141]] SAGA_INICIO {idOrigem=0, idDestino=99, valor=10.0, txId=51088343-6183-4fea-9bf7-421eb1f0069e}
+agencia-0-1  | 2026-12-05T23:02:20.856194477Z [Vetor [102, 125, 136]] SAGA_DEBITO_APLICADO {valor=10.0, idConta=0, txId=51088343-6183-4fea-9bf7-421eb1f0069e}
+agencia-2-1  | 2026-12-05T23:02:20.867200977Z [Vetor [98, 125, 142]] SAGA_DEBITADO {txId=51088343-6183-4fea-9bf7-421eb1f0069e}
+agencia-2-1  | 2026-12-05T23:02:20.891070877Z [Vetor [98, 125, 143]] SAGA_CREDITO_FALHOU {txId=51088343-6183-4fea-9bf7-421eb1f0069e, motivo=Crédito recusado: 404 {"erro":"Conta não encontrada nesta agência."}}
+agencia-0-1  | 2026-12-05T23:02:20.900483577Z [Vetor [103, 125, 136]] SAGA_ESTORNO_APLICADO {valor=10.0, idConta=0, txId=51088343-6183-4fea-9bf7-421eb1f0069e}
+agencia-2-1  | 2026-12-05T23:02:20.912111977Z [Vetor [98, 125, 144]] SAGA_COMPENSADA {txId=51088343-6183-4fea-9bf7-421eb1f0069e, motivo=Crédito recusado: 404 {"erro":"Conta não encontrada nesta agência."}}
+
+PS> balances
+GET http://127.0.0.1:14000/contas/0 
+HTTP 200  {"id":0,"nomeAluno":"Teste 0","saldo":846.0,"reservado":0.0,"disponivel":846.0,"vetorAtual":[103,125,136]}
+GET http://127.0.0.1:14001/contas/1 
+HTTP 200  {"id":1,"nomeAluno":"Teste 1","saldo":354.0,"reservado":0.0,"disponivel":354.0,"vetorAtual":[98,127,137]}
+GET http://127.0.0.1:14002/contas/2 
+HTTP 200  {"id":2,"nomeAluno":"Teste 2","saldo":100.0,"reservado":0.0,"disponivel":100.0,"vetorAtual":[98,125,144]}
+Soma (0, 1, 2) = 1300   |   Total reservado = 0

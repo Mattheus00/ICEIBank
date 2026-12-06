@@ -1,116 +1,110 @@
 # ICEIBank
 
 Banco particionado em 3 agências (Java 21 + Spring Boot).  
-Sprint 3: eleição Bully, failover, sincronização offline e app Flutter.
+Sprint 4: persistência atômica, Docker Compose, Two-Phase Commit (2PC), LocalStack e Saga opcional.
 
-## Backend (3 agências)
+## Pré-requisitos
 
-Em **cada** terminal:
+- Docker Desktop (WSL 2) com `docker` e `docker compose` no PATH
+- Conta LocalStack (plano Hobby) e Auth Token no `.env`
+- Node.js (só para `agencia/transacoes.js`)
 
 ```powershell
-$env:RABBITMQ_URL="amqps://...sua url do CloudAMQP..."
-cd c:\Users\Matheus\Documents\ICEIBank\agencia
-$env:AGENCIA_ID="0"
-mvn spring-boot:run
+Copy-Item .env.example .env
+# Edite .env: TOKEN_INTERNO e LOCALSTACK_AUTH_TOKEN
 ```
 
-Repita com `AGENCIA_ID` 1 e 2 (portas 4000, 4001, 4002). A URL não vai para o Git.
+## Subir as 3 agências (containers)
+
+```powershell
+cd c:\Users\Matheus\Documents\ICEIBank
+docker compose up --build -d
+docker compose ps
+```
+
+Portas: `4000`, `4001`, `4002`. Volumes `dados-0/1/2` preservam o estado em `/dados`.
 
 Login JWT: `admin` / `admin123`  
-Partição: conta `id % 3` define a agência responsável. A líder Bully é só informativa.
+Partição: conta `id % 3`. A **líder Bully** coordena o 2PC.
 
-### Utilitários (pasta `agencia/`)
+### Transferência (2PC)
+
+Qualquer agência aceita `POST /transferencias` (JWT). Se não for a líder, encaminha para ela.
+
+- `200` + `resultado=COMMIT`
+- `422` + `resultado=ABORT` (motivos)
+- `503` sem líder / coordenador inacessível. Neste último caso a resposta traz `txId` e `"resultado":"INDETERMINADO"`: nada foi aplicado ou o 2PC resolverá sozinho.
+
+`GET /transferencias/{txId}` (JWT) devolve o resultado real de uma transferência, consultando a agência que a coordenou. Responde 404 se nenhuma agência a conhece, ou 503 se alguma estiver fora do ar.
+
+Saga (funcionalidade extra): body com `"modo":"SAGA"`. Responde `200` (COMMIT), `422` (ABORT, com débito compensado se houve) ou `202` (`PENDENTE`, quando o resultado de um passo ainda é desconhecido). Outro valor de `modo` dá `400`.
+
+### Rotas internas (token `x-token-interno`)
+
+Protegidas: `POST /bully/eleicao`, `POST /bully/coordenador`, `/2pc/**`, `/saga/**`.  
+Públicas: `GET /bully/lider`, `/health`, `/auth/login`.
+
+### Injeção de falhas (Parte D)
 
 ```powershell
-mvn -q exec:java "-Dexec.mainClass=com.iceibank.agencia.MesclarLogs"
-mvn -q exec:java "-Dexec.mainClass=com.iceibank.agencia.HistoricoLideranca"
-mvn test
+docker compose down
+$env:FALHA_2PC_0 = "participante-apos-votar"
+docker compose up -d
+# pontos: participante-apos-votar | participante-antes-de-aplicar |
+#         coordenador-antes-de-decidir | coordenador-apos-decidir
+docker compose exec agencia-0 sh -c "rm -f /dados/falha-*"
+Remove-Item Env:FALHA_2PC_0
 ```
 
-### Rotas Bully (sem JWT, só no lab)
+### Observabilidade
 
-- `POST /bully/eleicao`
-- `POST /bully/coordenador`
-- `GET /bully/lider`
+```powershell
+$env:TOKEN_INTERNO = "troque-este-segredo"
+node agencia/transacoes.js
+. .\scripts\sprint4.ps1
+$t = Login-Icei 0
+Soma-Saldos $t @(0,1)
+```
 
-Contas e transferências continuam com Bearer JWT.  
-Offline sync: `POST /contas/{id}/sincronizar` (JWT).
+## Nuvem local (LocalStack)
+
+```powershell
+.\scripts\empacotar-lambdas.ps1
+docker compose --profile nuvem up --build -d
+Invoke-RestMethod http://localhost:4566/_localstack/health
+docker compose exec localstack sh /scripts/init.sh
+```
+
+Fluxo: SNS → SQS → Lambda `gerar-comprovante` → S3 + DynamoDB.  
+Consulta: Lambda `consultar-comprovante` via API Gateway (URL impressa pelo `init.sh`).
+
+Se o LocalStack estiver parado, a transferência 2PC continua; só o comprovante falha (`NUVEM_PUBLICACAO_FALHOU`).
+
+## Testes unitários
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Java\jdk-21_windows-x64_bin\jdk-21.0.8"
+$env:TOKEN_INTERNO = "troque-este-segredo"
+mvn -f agencia/pom.xml test
+```
 
 ## App Flutter (`app_mobile/`)
 
+Não muda neste sprint. Transferência agora pode demorar mais ou voltar `422`/`503`; o cliente já mostra o campo `erro`.
+
 ```powershell
 $env:PATH = "C:\Users\Matheus\flutter\bin;$env:PATH"
-cd c:\Users\Matheus\Documents\ICEIBank\app_mobile
-flutter pub get
-flutter analyze
-flutter test
+cd app_mobile
 flutter run -d chrome
-```
-
-- Emulador Android: o app usa `10.0.2.2` no lugar de `localhost`.
-- Chrome/Windows: usa `localhost`.
-- Transferência remota: mensagem "enviada para processamento" (crédito assíncrono via RabbitMQ).
-- Offline: depósito/saque entram na fila local; use Offline do Chrome (Network) sem derrubar a agência, senão a conta some da memória.
-
-### Fila e reconexão
-
-Depósito e saque usam a mesma fila e o endpoint `/sincronizar` também online.
-O ID e a versão são gravados antes do primeiro envio. Timeout mantém o ID; uma
-consulta de saldo não altera a versão de uma pendência. Só um recibo confirmado
-avança as operações seguintes da mesma agência que compartilham aquela base.
-
-Com a tela ativa, há tentativa automática a cada 5 segundos (e na abertura/retorno
-ao app). Não depende de clicar em Sincronizar nem de sair e voltar à tela. O timer
-pausa em segundo plano. Um 409 ou erro de negócio bloqueia a sequência da agência,
-inclusive após reiniciar o app; outras agências continuam. A pessoa pode descartar
-uma rejeição ou autorizar Nova tentativa no conflito. Resultados incertos não podem
-ser descartados enquanto não forem reconciliados.
-
-### Verificação das correções
-
-Na raiz do repositório:
-
-```powershell
-mvn -f agencia/pom.xml test
-Push-Location app_mobile
-flutter analyze
-flutter test
-Pop-Location
-```
-
-Os testes Java incluem Bully com rede simulada, timeout de coordenador, heartbeat,
-concorrência e deduplicação. Os testes Flutter incluem fila persistente, resposta
-perdida, conflito, várias contas da mesma agência e reconexão sem evento de resume.
-Eles não substituem a validação com três processos, RabbitMQ e Android reais.
-
-Antes de entregar, renovar as evidências (as imagens atuais antecedem as correções):
-
-1. Subir as três agências e confirmar líder 2; derrubar 2, observar 1 e retornar 2.
-2. Gerar o histórico e conferir os eventos com a sequência executada.
-3. No Android, consultar saldo, desconectar apenas o cliente e registrar duas operações.
-4. Reabrir o app ainda offline e conferir a fila. Reconectar com a tela aberta e
-   aguardar a tentativa automática, sem apertar Sincronizar.
-5. Repetir com alteração externa: conferir 409, estado real e bloqueio das demais
-   operações daquela agência mesmo depois de outra tentativa automática/reabertura.
-6. Testar Nova tentativa e Descartar; validar 401 com fila preservada e novo login.
-7. Testar transferência local/remota e frontend web para verificar regressões.
-8. Capturar `Get-Date` junto das telas; registrar antes/depois ou vídeo para
-   demonstrar a sincronização automática, não apenas o resultado final.
-
-## Frontend web
-
-```powershell
-start c:\Users\Matheus\Documents\ICEIBank\frontend\index.html
 ```
 
 ## Evidências
 
-`evidencias/sprint1/`, `evidencias/sprint2/`, `evidencias/sprint3/`.
+`evidencias/sprint1/` … `evidencias/sprint4/` (ver lista em `Roteiro-4.md` §4.2).
 
-## Limitações
+## Limitações (didáticas)
 
-- Contas só em memória: reiniciar a agência apaga saldos.
-- Bully não resolve partição de rede neste exercício.
-- Deduplicação de `operacaoId` no sync vale só enquanto o processo estiver vivo.
-- A fila em SharedPreferences não é transacional entre múltiplas abas/processos;
-  usar uma instância do app na demonstração. O saldo provisório é estimativo.
+- Persistência grava o arquivo inteiro a cada mudança (não é WAL de produção).
+- Relógio vetorial não é persistido (reinicia em zero).
+- Bloqueio clássico do 2PC se o coordenador cair após votos SIM.
+- Comprovante SNS é melhor esforço (sem outbox neste sprint).
