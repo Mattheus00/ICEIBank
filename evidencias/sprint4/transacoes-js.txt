@@ -1,0 +1,31 @@
+PowerShell 7  |  ICEIBank  |  exportação de terminal
+PS> Get-Date -Format o
+2026-12-05T19:58:37.1306729-03:00
+PS> node -v; node agencia/transacoes.js
+v22.20.0
+
+=== Agência 0 (http://127.0.0.1:14000) ===
+  [participante] d648bbc6  DEBITO conta 0 valor 100  estado=COMMITADO
+  [participante] b92ef33c  DEBITO conta 0 valor 5000  estado=ABORTADO
+  [participante] 1521508b  DEBITO conta 0 valor 30  estado=ABORTADO
+  [participante] 1521508b  CREDITO conta 99 valor 30  estado=ABORTADO
+
+=== Agência 1 (http://127.0.0.1:14001) ===
+  [participante] b92ef33c  CREDITO conta 1 valor 5000  estado=ABORTADO
+  [participante] d648bbc6  CREDITO conta 1 valor 100  estado=COMMITADO
+
+=== Agência 2 (http://127.0.0.1:14002) ===
+  [coordenador] d648bbc6  estado=CONCLUIDA  decisao=COMMIT
+  [coordenador] b92ef33c  estado=CONCLUIDA  decisao=ABORT
+  [coordenador] 1521508b  estado=CONCLUIDA  decisao=ABORT
+PS> Get-Date -Format o
+2026-12-05T20:02:21.4786311-03:00
+PS> node agencia/transacoes.js | Select-String '\[saga(-passo)?\]'
+
+  [saga-passo]   51088343  DEBITO conta 0 valor 10
+  [saga-passo]   809b941e  DEBITO conta 0 valor 25
+  [saga-passo]   51088343  ESTORNO conta 0 valor 10
+  [saga-passo]   809b941e  CREDITO conta 1 valor 25
+  [saga]         809b941e  0 -> 1 valor 25  estado=CONCLUIDA
+  [saga]         51088343  0 -> 99 valor 10  estado=COMPENSADA
+
